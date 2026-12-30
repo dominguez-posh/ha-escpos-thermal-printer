@@ -62,6 +62,7 @@ _PRINT_TIMEOUT = 60
 _CREDIT_UUID = normalize_uuid_str("ff03")
 _CREDIT_CHUNK = 180
 _CREDIT_TIMEOUT = 10
+_AFTER_PRINT_DELAY = 2
 _FATAL_STATUS = 0x56  # Cover open, paper out, or printhead overheated.
 
 
@@ -217,6 +218,18 @@ class BlePrinterLink:
                 await self._credit_granted.wait()
         self._credits -= 1
 
+    async def _check_after_print(self) -> None:
+        """Fail the job if the paper ran out or the cover was opened while it printed."""
+        await asyncio.sleep(_AFTER_PRINT_DELAY)
+        try:
+            (status,) = await self.query(
+                b"\x10\xff\x40", lambda data: len(data) == 1 and data[0] < 0x80
+            )
+        except TimeoutError:
+            return  # The print itself was acknowledged.
+        if status & _FATAL_STATUS:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="ble_printer_error")
+
     def _drop_replies(self) -> None:
         while not self._notifications.empty():
             self._notifications.get_nowait()
@@ -359,7 +372,7 @@ class BlePrinterLink:
         if may_ack_early and self._early_ack():
             # This firmware answers OK once it has the raster, not after the stop command.
             await self.write(stop)
-            await asyncio.sleep(1)
+            await self._check_after_print()
             return
         await self.request(stop, _match_ack, _PRINT_TIMEOUT)
 

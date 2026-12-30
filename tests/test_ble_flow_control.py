@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from bleak.uuids import normalize_uuid_str
+from homeassistant.exceptions import HomeAssistantError
 import pytest
 
 from custom_components.escpos_printer.capabilities.ble_profiles import get_ble_profiles
@@ -24,6 +25,7 @@ class _Printer:
         self.raster = bytearray()
         self.raster_size = 0
         self.stops = 0
+        self.status_after_print = b"\x00"
         self.reply = self.credit = lambda *_: None
         self.write_char = SimpleNamespace(
             uuid=normalize_uuid_str("ff02"),
@@ -47,7 +49,8 @@ class _Printer:
         self.pending += 1
         self.most_pending = max(self.most_pending, self.pending)
         loop.call_later(0.001, self._take_packet)
-        answer = {b"\x10\xff\x40": b"\x00", b"\x10\xff\x20\xf0": b"D1_LJ20C_KS"}.get(payload)
+        status = self.status_after_print if self.stops else b"\x00"
+        answer = {b"\x10\xff\x40": status, b"\x10\xff\x20\xf0": b"D1_LJ20C_KS"}.get(payload)
         if payload.startswith(b"\x1dv0"):
             self.raster_size = 8 + 48 * int.from_bytes(payload[6:8], "little")
         if len(self.raster) < self.raster_size:
@@ -76,6 +79,17 @@ async def test_4777_print_follows_credits_and_is_confirmed(rows, early_ack):
     assert bytes(printer.raster) == raster
     assert printer.stops == 1
     assert printer.most_pending <= _CREDITS
+
+
+async def test_paper_running_out_during_the_print_fails_it():
+    printer = _Printer(early_ack=True)
+    printer.status_after_print = b"\x04"
+    link = BlePrinterLink(printer, printer.write_char, "CRAFTS&CO|4777_BLE")
+    printer.reply = link.received
+    raster = b"\x1dv0\x00\x30\x00\x28\x00" + bytes(48 * 40)
+    await link.enable_flow_control()
+    with pytest.raises(HomeAssistantError):
+        await link.print_job(get_ble_profiles()["craftsco_4777"], raster, 80, None)
 
 
 async def test_printer_that_stops_granting_credits_fails_the_print():

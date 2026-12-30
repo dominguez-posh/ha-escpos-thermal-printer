@@ -18,6 +18,7 @@ Fork release, based on 1.4.0.
   of longer prints and had to be switched off and on again.
 - A Crafts&Co 4777 with `D1_LJ20C` firmware confirms a print before the stop command.
   That reply was thrown away, so the print was reported as failed after 60 seconds.
+  The paper and cover are checked once more after such a print.
 
 ## [1.4.0] - 2026-12-26
 
