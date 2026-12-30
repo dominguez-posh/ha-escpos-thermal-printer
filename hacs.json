@@ -1,5 +1,5 @@
 {
-  "name": "ESC/POS Thermal Printer",
+  "name": "ESC/POS Thermal Printer (Crafts&Co 4777 fix)",
   "render_readme": true,
   "homeassistant": "2026.9.0"
 }

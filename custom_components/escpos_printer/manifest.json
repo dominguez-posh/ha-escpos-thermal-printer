@@ -14,10 +14,10 @@
       "hostname": "rongta_*"
     }
   ],
-  "documentation": "https://github.com/cognitivegears/ha-escpos-thermal-printer#readme",
+  "documentation": "https://github.com/dominguez-posh/ha-escpos-thermal-printer#readme",
   "integration_type": "service",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/cognitivegears/ha-escpos-thermal-printer/issues",
+  "issue_tracker": "https://github.com/dominguez-posh/ha-escpos-thermal-printer/issues",
   "loggers": [
     "escpos"
   ],
@@ -124,5 +124,5 @@
       "description": "*pos*"
     }
   ],
-  "version": "1.4.0"
+  "version": "1.4.0.1"
 }

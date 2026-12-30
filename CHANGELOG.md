@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.4.0.1] - 2026-12-30
+
+Fork release, based on 1.4.0.
+
+### Fixed
+
+- Bluetooth LE printers that grant credits on FF03 are no longer sent data faster
+  than they can take it. A Crafts&Co 4777 (firmware V3.1.10) stopped in the middle
+  of longer prints and had to be switched off and on again.
+- A Crafts&Co 4777 with `D1_LJ20C` firmware confirms a print before the stop command.
+  That reply was thrown away, so the print was reported as failed after 60 seconds.
+
 ## [1.4.0] - 2026-12-26
 
 ### Added

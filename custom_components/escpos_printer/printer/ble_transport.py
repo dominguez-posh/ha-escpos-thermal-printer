@@ -59,6 +59,9 @@ _COMPRESSED_CHUNK_DELAY = 0.04
 _REPLY_TIMEOUT = 5
 _QUERY_WAITS = (1, 1, 3)  # seconds; adds up to _REPLY_TIMEOUT
 _PRINT_TIMEOUT = 60
+_CREDIT_UUID = normalize_uuid_str("ff03")
+_CREDIT_CHUNK = 180
+_CREDIT_TIMEOUT = 10
 _FATAL_STATUS = 0x56  # Cover open, paper out, or printhead overheated.
 
 
@@ -180,6 +183,50 @@ class BlePrinterLink:
         self._with_response = "write-without-response" not in write.properties
         self._notifications: asyncio.Queue[bytes] = asyncio.Queue(maxsize=32)
         self._discarded_raster = False
+        # None: the printer has not granted credits, so writes are paced by time.
+        self._credits: int | None = None
+        self._credit_granted = asyncio.Event()
+
+    def credit_received(self, _characteristic: BleakGATTCharacteristic, data: bytearray) -> None:
+        """Add packets the printer is ready to take (01 NN on FF03)."""
+        if len(data) == 2 and data[0] == 1:
+            self._credits = (self._credits or 0) + data[1]
+            self._credit_granted.set()
+
+    async def enable_flow_control(self) -> None:
+        """Follow the printer's credits when its write service offers them."""
+        for service in self._client.services:
+            if service.get_characteristic(self._write.uuid) is self._write:
+                credit = service.get_characteristic(_CREDIT_UUID)
+                break
+        else:
+            return
+        if credit is None or "notify" not in credit.properties:
+            return
+        with suppress(BleakError, TimeoutError):
+            async with asyncio.timeout(2):
+                await self._client.start_notify(credit, self.credit_received)
+                await self._credit_granted.wait()
+
+    async def _take_credit(self) -> None:
+        if self._credits is None:
+            return
+        async with asyncio.timeout(_CREDIT_TIMEOUT):
+            while self._credits < 1:
+                self._credit_granted.clear()
+                await self._credit_granted.wait()
+        self._credits -= 1
+
+    def _drop_replies(self) -> None:
+        while not self._notifications.empty():
+            self._notifications.get_nowait()
+
+    def _early_ack(self) -> bool:
+        """Whether the printer already acknowledged the raster before the stop command."""
+        while not self._notifications.empty():
+            if _match_ack(self._notifications.get_nowait()):
+                return True
+        return False
 
     def received(self, _characteristic: BleakGATTCharacteristic, data: bytearray) -> None:
         """Queue a notification for the active request."""
@@ -195,15 +242,18 @@ class BlePrinterLink:
             size = max(1, min(_MAX_CHUNK, self._write.max_write_without_response_size))
         if compressed_raster:
             size = min(size, _COMPRESSED_CHUNK)
+        if self._credits is not None:
+            size = min(size, _CREDIT_CHUNK)
         for offset in range(0, len(payload), size):
             self._check_raster_buffer()
+            await self._take_credit()
             async with asyncio.timeout(_REPLY_TIMEOUT):
                 await self._client.write_gatt_char(
                     self._write, payload[offset : offset + size], response=self._with_response
                 )
             if compressed_raster:
                 await asyncio.sleep(_COMPRESSED_CHUNK_DELAY)
-            elif not self._with_response:
+            elif not self._with_response and self._credits is None:
                 await asyncio.sleep(0.02)
 
     def _check_raster_buffer(self) -> None:
@@ -216,8 +266,7 @@ class BlePrinterLink:
         self, command: bytes, accepts: Callable[[bytes], bool], timeout: float = _REPLY_TIMEOUT
     ) -> bytes:
         """Send a command and wait for a reply matching it."""
-        while not self._notifications.empty():
-            self._notifications.get_nowait()
+        self._drop_replies()
         await self.write(command)
         try:
             async with asyncio.timeout(timeout):
@@ -285,6 +334,7 @@ class BlePrinterLink:
 
         aiyin = profile.dialect == "aiyin" or variant == "aiyin"
         await self._start_job(aiyin=aiyin, continuous=not profile.label_rows)
+        self._drop_replies()
 
         if raster:
             if variant == "compressed":
@@ -302,6 +352,15 @@ class BlePrinterLink:
                 await self.write(b"\x1b\xbb\xbb")
 
         stop = b"\x10\xff\xfe\x45" if aiyin else b"\x10\xff\xf1\x45"
+        await self._finish_job(stop, may_ack_early=bool(raster) and variant == "lujiang")
+
+    async def _finish_job(self, stop: bytes, *, may_ack_early: bool) -> None:
+        self._check_raster_buffer()
+        if may_ack_early and self._early_ack():
+            # This firmware answers OK once it has the raster, not after the stop command.
+            await self.write(stop)
+            await asyncio.sleep(1)
+            return
         await self.request(stop, _match_ack, _PRINT_TIMEOUT)
 
     async def _start_job(self, *, aiyin: bool, continuous: bool) -> None:
@@ -362,6 +421,7 @@ async def open_ble_printer(
         link = BlePrinterLink(client, write, printer_name)
         async with asyncio.timeout(_REPLY_TIMEOUT):
             await client.start_notify(notify, link.received)
+        await link.enable_flow_control()
         yield link
     finally:
         with suppress(*BLE_ERRORS):
