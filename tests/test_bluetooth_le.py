@@ -224,7 +224,7 @@ async def test_gatt_connection_uses_matching_characteristics_and_disconnects(has
     api = Mock()
     api.async_last_service_info.return_value = None
     api.async_ble_device_from_address.return_value = device = SimpleNamespace(name="BLE printer")
-    writer = SimpleNamespace(properties=["write"])
+    writer = SimpleNamespace(uuid="0000ff02-0000-1000-8000-00805f9b34fb", properties=["write"])
     notifier = SimpleNamespace(properties=["notify"])
     service = Mock()
     service.get_characteristic.side_effect = {
