@@ -4,6 +4,8 @@
 > 1.4.0 with one change: Bluetooth LE printing on the Crafts&Co 4777 (and similar
 > printers) follows the printer's flow control, and its early confirmation is
 > recognized. See the [changelog](CHANGELOG.md). For everything else, use the original.
+>
+> **Einkaufsliste drucken:** [Anleitung und Blueprint](https://github.com/dominguez-posh/HA-Thermal-Printer) (German)
 
 [![Validate](https://github.com/cognitivegears/ha-escpos-thermal-printer/actions/workflows/validate.yml/badge.svg)](https://github.com/cognitivegears/ha-escpos-thermal-printer/actions/workflows/validate.yml)
 [![Hassfest](https://github.com/cognitivegears/ha-escpos-thermal-printer/actions/workflows/hassfest.yml/badge.svg)](https://github.com/cognitivegears/ha-escpos-thermal-printer/actions/workflows/hassfest.yml)
